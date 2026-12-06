@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>المقاولون العرب 1955 – 2026</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      font-family: Tahoma, Arial, sans-serif;
+      user-select: none;
+    }
+    #stage { position: fixed; inset: 0; background: #000; }
+    #player { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+    /* طبقة شفافة فوق الفيديو تمنع ظهور أي عناصر من يوتيوب */
+    #shield { position: absolute; inset: 0; z-index: 2; cursor: pointer; }
+
+    #soundHint {
+      position: absolute; top: 20px; right: 20px; z-index: 6;
+      padding: 12px 22px; font-size: 18px; color: #fff;
+      background: rgba(0,0,0,.75); border: 2px solid #fff; border-radius: 30px;
+      cursor: pointer;
+    }
+    #soundHint:hover { background: rgba(255,255,255,.25); }
+
+    #controls {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+      direction: ltr; padding: 40px 20px 16px;
+      display: flex; align-items: center; gap: 14px;
+      background: linear-gradient(transparent, rgba(0,0,0,.8));
+      transition: opacity .3s;
+    }
+    #controls.hidden { opacity: 0; pointer-events: none; }
+    #stage.idle { cursor: none; }
+
+    .btn {
+      background: none; border: 0; color: #fff; font-size: 26px;
+      cursor: pointer; width: 40px; height: 40px; flex: none;
+    }
+    .btn:hover { transform: scale(1.15); }
+    #time { color: #fff; font-size: 14px; min-width: 100px; text-align: center; flex: none; }
+
+    input[type=range] {
+      -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px;
+      background: rgba(255,255,255,.35); outline: none; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #fff; border: 0;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0;
+    }
+    #seek { flex: 1; }
+    #vol { width: 90px; flex: none; }
+  </style>
+</head>
+<body>
+
+  <div id="stage">
+    <div id="player"></div>
+    <div id="shield"></div>
+
+    <button id="soundHint">🔊 اضغط لتشغيل الصوت</button>
+
+    <div id="controls">
+      <button class="btn" id="playBtn" title="تشغيل / إيقاف">⏸</button>
+      <span id="time">0:00 / 0:00</span>
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <button class="btn" id="muteBtn" title="الصوت">🔇</button>
+      <input type="range" id="vol" min="0" max="100" value="100">
+      <button class="btn" id="fsBtn" title="ملء الشاشة">⛶</button>
+    </div>
+  </div>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    var player, ticker, hideTimer, seeking = false;
+    var $ = function (id) { return document.getElementById(id); };
+    var stage = $('stage'), controls = $('controls');
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        videoId: 'zJ5qraqSlwo',
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          autoplay: 1,
+          mute: 1,            // مطلوب عشان المتصفح يسمح بالتشغيل التلقائي
+          controls: 0,        // إخفاء أزرار يوتيوب
+          disablekb: 1,
+          fs: 0,
+          rel: 0,
+          modestbranding: 1,
+          iv_load_policy: 3,
+          playsinline: 1,
+          vq: 'hd1080'        // طلب جودة 1080
+        },
+        events: {
+          onReady: function (e) { e.target.playVideo(); forceHD(); },
+          onStateChange: onState
+        }
+      });
+    }
+
+    function forceHD() {
+      try { player.setPlaybackQuality('hd1080'); } catch (e) {}
+    }
+
+    function onState(e) {
+      if (e.data === YT.PlayerState.PLAYING) {
+        forceHD();
+        $('playBtn').textContent = '⏸';
+        clearInterval(ticker);
+        ticker = setInterval(updateProgress, 250);
+      } else if (e.data === YT.PlayerState.PAUSED) {
+        $('playBtn').textContent = '▶';
+      } else if (e.data === YT.PlayerState.ENDED) {
+        $('playBtn').textContent = '↻';
+        showControls();
+      }
+    }
+
+    function fmt(s) {
+      s = Math.floor(s || 0);
+      var m = Math.floor(s / 60), r = s % 60;
+      return m + ':' + (r < 10 ? '0' : '') + r;
+    }
+
+    function updateProgress() {
+      if (!player || !player.getDuration || seeking) return;
+      var d = player.getDuration(), c = player.getCurrentTime();
+      if (d) $('seek').value = (c / d) * 1000;
+      $('time').textContent = fmt(c) + ' / ' + fmt(d);
+    }
+
+    function togglePlay() {
+      if (!player) return;
+      var st = player.getPlayerState();
+      if (st === YT.PlayerState.PLAYING) player.pauseVideo();
+      else if (st === YT.PlayerState.ENDED) { player.seekTo(0); player.playVideo(); }
+      else player.playVideo();
+    }
+
+    function setMuted(m) {
+      if (m) { player.mute(); $('muteBtn').textContent = '🔇'; $('soundHint').style.display = ''; }
+      else {
+        player.unMute();
+        if (player.getVolume() === 0) player.setVolume(100);
+        $('vol').value = player.getVolume();
+        $('muteBtn').textContent = '🔊';
+        $('soundHint').style.display = 'none';
+      }
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        (stage.requestFullscreen || stage.webkitRequestFullscreen).call(stage);
+      } else {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      }
+    }
+
+    // إظهار / إخفاء أزرار التحكم تلقائيًا
+    function showControls() {
+      controls.classList.remove('hidden');
+      stage.classList.remove('idle');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () {
+        if (player && player.getPlayerState && player.getPlayerState() === YT.PlayerState.PLAYING) {
+          controls.classList.add('hidden');
+          stage.classList.add('idle');
+        }
+      }, 3000);
+    }
+    ['mousemove', 'touchstart', 'keydown'].forEach(function (ev) {
+      document.addEventListener(ev, showControls, { passive: true });
+    });
+
+    $('shield').addEventListener('click', togglePlay);
+    $('shield').addEventListener('dblclick', toggleFullscreen);
+    $('playBtn').addEventListener('click', togglePlay);
+    $('fsBtn').addEventListener('click', toggleFullscreen);
+    $('muteBtn').addEventListener('click', function () { setMuted(!player.isMuted()); });
+    $('soundHint').addEventListener('click', function () { setMuted(false); });
+
+    $('vol').addEventListener('input', function () {
+      var v = Number(this.value);
+      player.setVolume(v);
+      if (v === 0) setMuted(true); else if (player.isMuted()) setMuted(false);
+    });
+
+    $('seek').addEventListener('input', function () {
+      seeking = true;
+      var d = player.getDuration();
+      $('time').textContent = fmt((this.value / 1000) * d) + ' / ' + fmt(d);
+    });
+    $('seek').addEventListener('change', function () {
+      player.seekTo((this.value / 1000) * player.getDuration(), true);
+      seeking = false;
+    });
+
+    // مسافة = تشغيل/إيقاف ، F = ملء الشاشة ، M = كتم
+    document.addEventListener('keydown', function (e) {
+      if (!player || !player.getPlayerState) return;
+      if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+      else if (e.key === 'm' || e.key === 'M') setMuted(!player.isMuted());
+    });
+
+    showControls();
+  </script>
+
+</body>
+</html>
